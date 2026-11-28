@@ -39,6 +39,9 @@ E:\btp\
 │   ├── api.py                     # FastAPI interface
 │   ├── evaluate_relevance.py      # P@K and nDCG relevance evaluation
 │   ├── relevance_labels.csv       # Preliminary title/URL relevance labels
+│   ├── tests\
+│   │   ├── test_api.py                # FastAPI endpoint tests
+│   │   └── test_task2_integration.py  # Loader, routing, Brave language and output tests
 │   └── task3_input.json           # Latest generated Task 3 package
 ├── Task1_Multilingual_Query_Generator\
 └── downloads_live_10\
@@ -116,7 +119,7 @@ cd E:\btp\task2_search_collect
 python run_pipeline.py `
   --query "How did the Indian Constitution promote equality?" `
   --max-queries 4 `
-  --top-k 10
+  --top-k 15
 ```
 
 Run multiple questions in one batch:
@@ -136,7 +139,7 @@ python run_pipeline.py --query `
 |---|---:|---|
 | `--query` | required | One or more user questions |
 | `--max-queries` | 4 | Maximum Task 1 variants per question; accepted range is 2–10 |
-| `--top-k` | 10 | Maximum search results for each query variant |
+| `--top-k` | 15 | Maximum search results for each query variant |
 | `--download-dir` | `downloads` | Separate directory for downloaded files |
 
 Example isolated run:
@@ -144,7 +147,7 @@ Example isolated run:
 ```powershell
 python run_pipeline.py `
   --query "What is the importance of the monsoon in Indian agriculture?" `
-  --top-k 10 `
+  --top-k 15 `
   --download-dir downloads_monsoon
 ```
 
@@ -205,7 +208,7 @@ $body = @{
       @{ query = "How did the Green Revolution affect Indian farmers?"; language = "en" }
     )
   }
-  top_k = 10
+  top_k = 15
   download = $true
 } | ConvertTo-Json -Depth 10
 
@@ -230,6 +233,13 @@ For every query variant, Task 2:
 8. extracts visible HTML text and PDF text;
 9. identifies direct-text and OCR-required content;
 10. records failures and exclusions instead of silently dropping them.
+
+Every `.pdf` link on a collected HTML page that passed the compliance checks is
+followed (except links inside `<nav>`, `<footer>` and `<aside>`). Images are filtered by alt/title key terms. The limits are
+`MAX_LINKED_PDFS_PER_PAGE`, `MAX_LINKED_IMAGES_PER_PAGE` and
+`MAX_LINKED_FILES_PER_QUESTION` in `main.py`. Each linked document records
+`matched_key_terms` and `link_anchor_text` for later stages, and
+`metadata.linked_pdf_funnel` counts PDF links per page and per run.
 
 Linked resources are checked using their actual parent page and content
 metadata. Hash-named or extensionless images are not rejected merely because
@@ -315,6 +325,19 @@ Results are stored under `testbed_results`.
 
 ## Testing
 
+Task 2 has two pytest test files in `task2_search_collect\tests`:
+
+| File | Tests | Coverage |
+|---|---:|---|
+| `test_api.py` | 3 | `/health`, rejection of a request with no search queries (HTTP 422), and `/api/v1/task2/search-collect` parameter pass-through using a mocked search-and-collect function |
+| `test_task2_integration.py` | 8 | Brave language mapping (Roman-Hindi to `hi`), readable Devanagari query slugs, HTML OCR routing, Task 1 loader contracts (compact, full, `queries` alias and UTF-8 BOM) and the OCR/direct-text lists in `task3_input.json` |
+
+The tests mock network calls and use temporary directories, so they need neither
+a Brave API key nor internet access. The API tests use FastAPI's `TestClient`,
+which needs `httpx`; install `pytest` and `httpx` if they are not already in
+your environment. The tests import `api`, `main` and `search_engines` directly,
+so run them from `task2_search_collect`.
+
 Run Task 2 and integration tests:
 
 ```powershell
@@ -322,9 +345,15 @@ cd E:\btp\task2_search_collect
 python -m pytest -q
 ```
 
+Run one test file at a time:
+
+```powershell
+python -m pytest -q tests\test_api.py
+python -m pytest -q tests\test_task2_integration.py
+```
+
 Compile the principal Python modules:
 
 ```powershell
 python -m py_compile main.py run_pipeline.py search_engines.py api.py evaluate_relevance.py
 ```
-
